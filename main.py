@@ -1,25 +1,51 @@
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+import pickle, json
+import os
 
-# Create FastAPI app
 app = FastAPI()
 
-# Define input data model
-class InputData(BaseModel):
-    x: float
+# Load model and columns
+with open("model.pkl", "rb") as f:
+    model = pickle.load(f)
 
-# Fake "ML model" function
-def simple_model(x):
-    # Pretend this is a trained model
-    return 2 * x + 3  # Example: y = 2x + 3
+with open("columns.json", "r") as f:
+    data_columns = json.load(f)["data_columns"]
 
-# Root endpoint
-@app.get("/")
-def read_root():
-    return {"message": "Hello! Send POST /predict with a number."}
+# Serve static files (CSS, JS)
+app.mount("/static", StaticFiles(directory="."), name="static")  # "." because all files are in same folder
 
-# Prediction endpoint
+# Input schema
+class HouseData(BaseModel):
+    total_sqft: float
+    bath: int
+    balcony: int
+    bhk: int
+    location: str
+
+# Home page
+@app.get("/", response_class=HTMLResponse)
+def home():
+    with open("index.html") as f:
+        return f.read()
+
+# Get location names
+@app.get("/get_location_names")
+def get_location_names():
+    locations = [col for col in data_columns if col not in ["total_sqft","bath","balcony","bhk"]]
+    return {"locations": locations}
+
+# Predict price
 @app.post("/predict")
-def predict(data: InputData):
-    result = simple_model(data.x)
-    return {"input": data.x, "prediction": result}
+def predict_price(house: HouseData):
+    x = [0]*len(data_columns)
+    x[data_columns.index("total_sqft")] = house.total_sqft
+    x[data_columns.index("bath")] = house.bath
+    x[data_columns.index("balcony")] = house.balcony
+    x[data_columns.index("bhk")] = house.bhk
+    if house.location.lower() in data_columns:
+        x[data_columns.index(house.location.lower())] = 1
+    predicted_price = model.predict([x])[0]
+    return {"estimated_price": round(predicted_price, 2)}
